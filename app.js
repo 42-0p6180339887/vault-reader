@@ -48,27 +48,35 @@
   // Browser download managers can bypass a service worker. Keep the private
   // filename in the fragment and obtain the exact bytes over a message port.
   $("reader").addEventListener("load",()=>{
-    const button=$("reader").contentDocument?.getElementById("download-original");
-    if (!button) return;
-    button.addEventListener("click",async event=>{
+    const shelf=$("reader").contentDocument;
+    if (!shelf) return;
+    shelf.addEventListener("click",async event=>{
+      const button=event.target.closest?.("a#download-original,a[data-vault-download]");
+      if (!button) return;
       event.preventDefault();
       if (button.hasAttribute("aria-busy")) return;
-      const label=button.textContent;
       const target=button.href;
-      const name=decodeURIComponent(new URL(target).hash.slice(1));
-      if (!name || !Object.hasOwn(session.files,name)) {
-        button.textContent="原件未随本版发布";
+      let name;
+      try { name=decodeURIComponent(new URL(target).hash.slice(1)); } catch {}
+      const label=button.dataset.retryLabel || button.textContent;
+      function feedback(message) {
+        if (button.href!==target) return;
+        button.dataset.retryLabel=label;
+        button.textContent=message;
+      }
+      if (!name?.startsWith("reports/") || !session || !Object.hasOwn(session.files,name)) {
+        feedback("原件未随本版发布");
         return;
       }
       const filename=button.download || name.split("/").at(-1);
       const channel=new MessageChannel();
       let timeout;
       button.setAttribute("aria-busy","true");
-      button.textContent="正在读取原件…";
+      feedback("正在读取原件…");
       try {
         const worker=(await navigator.serviceWorker.ready).active;
         const reply=await new Promise((resolve,reject)=>{
-          timeout=setTimeout(()=>reject(Error("Timeout")),90000);
+          timeout=setTimeout(()=>reject(Error("Timeout")),180000);
           channel.port1.onmessage=e=>resolve(e.data);
           worker.postMessage({type:"resource",name},[channel.port2]);
         });
@@ -78,9 +86,10 @@
         a.download=filename;
         a.click();
         setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-        button.textContent=label;
+        if (button.href===target) button.textContent=label;
+        delete button.dataset.retryLabel;
       } catch {
-        button.textContent="读取失败，点击重试";
+        feedback("读取失败，点击重试");
       } finally {
         clearTimeout(timeout);
         channel.port1.close();

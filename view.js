@@ -23,7 +23,7 @@
     if (!registration?.active) return {status:403};
     return new Promise((resolve,reject)=>{
       const channel=new MessageChannel();
-      const timer=setTimeout(()=>{channel.port1.close();reject(Error("资源读取超时，请刷新重试。"));},90000);
+      const timer=setTimeout(()=>{channel.port1.close();reject(Error("资源读取超时，请刷新重试。"));},180000);
       channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data);};
       registration.active.postMessage({type:"resource",name:n,checkOnly},[channel.port2]);
     });
@@ -164,8 +164,11 @@
               e.dataset.vaultOpen=loc.name;
             }
           }
-        } else if (e.localName==="iframe" && attr==="src") {
-          const a=doc.createElement("a");a.href=link(loc.name);a.target="_blank";a.rel="noopener noreferrer";a.textContent=e.title||"打开嵌入文档";e.replaceWith(a);
+        } else if ((e.localName==="iframe" && attr==="src") || (e.localName==="object" && attr==="data")) {
+          // Browser PDF extensions cannot run in an opaque sandbox. Avoid
+          // fetching a large PDF into the reader until it is actually opened.
+          const a=doc.createElement("a");a.href=link(loc.name);a.target="_blank";a.rel="noopener noreferrer";
+          a.textContent=e.title||(/\.pdf$/i.test(loc.name)?"打开 PDF 原件":"打开嵌入文档");e.replaceWith(a);
         } else if(attr!=="action") e.setAttribute(attr,await embedded(loc.name));
         else e.removeAttribute(attr);
       }
@@ -196,17 +199,36 @@
     const r=await readRecord(name);
     if(r.status===403) { const a=document.createElement("a");a.href=root.href+"#"+encodeURIComponent(name);a.target="_top";a.textContent="输入口令打开书架";state.replaceChildren(a);return;}
     if(r.status!==200) throw Error("此文件未随当前书架发布。");
-    if(parent===window) {
+    const isPDF=r.type==="application/pdf" && new TextDecoder().decode(new Uint8Array(r.data,0,Math.min(8,r.data.byteLength))).startsWith("%PDF-");
+    if(parent===window || isPDF) {
       const download=document.getElementById("download");
       download.href=URL.createObjectURL(new Blob([r.data],{type:"application/octet-stream"}));
       download.download=name.split("/").at(-1);
       download.hidden=false;
-      if(name.startsWith("reports/")) document.getElementById("back").href=root.href+"#"+encodeURIComponent(name);
+      if(name.startsWith("reports/") && r.type.startsWith("text/html")) document.getElementById("back").href=root.href+"#"+encodeURIComponent(name);
+      if(isPDF) {
+        document.querySelector("nav").hidden=false;
+        document.getElementById("back").hidden=parent!==window;
+        download.textContent="下载 PDF 原件";
+        document.title=download.download;
+        if(navigator.pdfViewerEnabled===false) {
+          state.textContent="当前浏览器不支持内嵌预览，请下载 PDF 查看。";
+          return;
+        }
+        const pdf=document.getElementById("pdf");
+        pdf.src=URL.createObjectURL(new Blob([r.data],{type:"application/pdf"}));
+        state.hidden=true;pdf.hidden=false;return;
+      }
     }
     if(r.type.startsWith("text/html")) frame.srcdoc=await reportHTML(new TextDecoder().decode(r.data));
     else if(r.type.startsWith("text/") || r.type==="application/json") {
-      const pre=document.createElement("pre");pre.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";pre.textContent=new TextDecoder().decode(r.data);
-      frame.srcdoc='<meta charset="utf-8">'+pre.outerHTML;
+      const pre=document.createElement("pre");pre.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-width:52rem;margin:0 auto;padding:clamp(1rem,4vw,3rem);font:16px/1.85 system-ui,sans-serif;color:#203a31;tab-size:4";
+      const raw=new TextDecoder().decode(r.data);
+      pre.textContent=raw;
+      if (raw.includes("\uFFFD")) {
+        try {pre.textContent=new TextDecoder("gb18030",{fatal:true}).decode(r.data);} catch {}
+      }
+      frame.srcdoc='<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+pre.outerHTML;
     } else if(r.type.startsWith("image/") && !r.type.startsWith("image/svg")) {
       const img=document.createElement("img");img.style.maxWidth="100%";img.src=await dataURL(new Blob([r.data],{type:r.type}));frame.srcdoc=img.outerHTML;
     } else {
