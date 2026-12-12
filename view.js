@@ -48,7 +48,18 @@
     const value=await dataURL(blob);resourceCache.set(n,value);return value;
   }
   // Runs inside the opaque report frame, before its original scripts. Never receives a key.
-  function reportFetch(){
+  function reportFetch(publicViewer, sourceURL){
+    // Some inventories create their links after filtering or paging.
+    function prepareLink(event) {
+      const a=event.target.closest?.("a[href]");
+      const raw=a?.getAttribute("href");
+      if (!raw || raw.startsWith("#") || /^[a-z][a-z\d.+-]*:|^\/\//i.test(raw)) return;
+      const resolved=new URL(raw,sourceURL);
+      if (resolved.origin!==new URL(sourceURL).origin) return;
+      a.href=publicViewer+"#"+encodeURIComponent(decodeURIComponent(resolved.pathname.slice(1)));
+      a.target="_blank";a.rel="noopener noreferrer";
+    }
+    for (const event of ["click","auxclick","contextmenu"]) document.addEventListener(event,prepareLink,true);
     const native=window.fetch.bind(window);
     window.fetch=function(input,init){
       const raw=typeof input==="string"?input:input?.url || String(input);
@@ -108,7 +119,8 @@
     const csp=doc.createElement("meta");csp.httpEquiv="Content-Security-Policy";
     csp.content="default-src 'none'; img-src blob: data:; style-src 'unsafe-inline' data: blob:; script-src 'unsafe-inline' data: blob:; media-src data: blob:; font-src data: blob:; frame-src data: blob:; form-action 'none'; base-uri about:; object-src 'none'";
     const safebase=doc.createElement("base");safebase.href="about:blank";
-    const shim=doc.createElement("script");shim.textContent="("+reportFetch.toString()+")()";
+    const shim=doc.createElement("script");
+    shim.textContent="("+reportFetch.toString()+")("+JSON.stringify(viewer.href)+","+JSON.stringify(virtual(name))+")";
     doc.head.prepend(csp,safebase,shim);
     document.title=doc.title||"阅读交付物";
     return "<!doctype html>"+doc.documentElement.outerHTML;
