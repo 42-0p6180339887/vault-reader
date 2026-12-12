@@ -30,12 +30,13 @@ async function readForViewer(event) {
   try {
     const client=event.source;
     const u=new URL(client.url);
-    if (client.type!=="window" || u.origin!==base.origin || u.pathname!==base.pathname+"view.html") throw Error("Forbidden");
+    if (!isGate(client) && (client.type!=="window" || u.origin!==base.origin || u.pathname!==base.pathname+"view.html")) throw Error("Forbidden");
     const active=await resume();
     if (!active) {port.postMessage({status:403});return;}
     const name=event.data.name;
     if (name==="index.html" || typeof name!=="string" || !Object.hasOwn(active.files,name)) {port.postMessage({status:404});return;}
     const file=active.files[name];
+    if(event.data.checkOnly===true) {port.postMessage({status:200});return;}
     const data=new Uint8Array(file.size);
     let pos=0;
     for(let i=0;i<file.chunks.length;i++){

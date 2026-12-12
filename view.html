@@ -4,9 +4,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#244638;background:#fff}
 body{height:100vh;height:100dvh;display:flex;flex-direction:column}#document{min-height:0;width:100%;border:0;flex:1}
-#state,nav{padding:.6rem 1rem}nav{background:#f4f6ef;border-bottom:1px solid #cad4c9}a{color:#145b4b}
+#state,nav{padding:.6rem 1rem}nav{display:flex;gap:1rem;justify-content:space-between;align-items:center;background:#f4f6ef;border-bottom:1px solid #cad4c9}a{color:#145b4b}nav a{padding:.25rem 0}
 [hidden]{display:none!important}
 </style></head>
-<body><nav hidden><a href="./">返回交付台</a></nav><p id="state" role="status">正在打开…</p>
+<body><nav hidden><a href="./" id="back">返回交付台</a><a id="download" hidden>下载当前文件</a></nav><p id="state" role="status">正在打开…</p>
 <iframe id="document" title="交付物正文" hidden sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>
 <script src="./view.js"></script></body></html>

@@ -45,6 +45,49 @@
       registration.active.postMessage(session,[channel.port2]);
     });
   }
+  // Browser download managers can bypass a service worker. Keep the private
+  // filename in the fragment and obtain the exact bytes over a message port.
+  $("reader").addEventListener("load",()=>{
+    const button=$("reader").contentDocument?.getElementById("download-original");
+    if (!button) return;
+    button.addEventListener("click",async event=>{
+      event.preventDefault();
+      if (button.hasAttribute("aria-busy")) return;
+      const label=button.textContent;
+      const target=button.href;
+      const name=decodeURIComponent(new URL(target).hash.slice(1));
+      if (!name || !Object.hasOwn(session.files,name)) {
+        button.textContent="原件未随本版发布";
+        return;
+      }
+      const filename=button.download || name.split("/").at(-1);
+      const channel=new MessageChannel();
+      let timeout;
+      button.setAttribute("aria-busy","true");
+      button.textContent="正在读取原件…";
+      try {
+        const worker=(await navigator.serviceWorker.ready).active;
+        const reply=await new Promise((resolve,reject)=>{
+          timeout=setTimeout(()=>reject(Error("Timeout")),90000);
+          channel.port1.onmessage=e=>resolve(e.data);
+          worker.postMessage({type:"resource",name},[channel.port2]);
+        });
+        if (reply.status!==200) throw Error("Unavailable");
+        const a=document.createElement("a");
+        a.href=URL.createObjectURL(new Blob([reply.data],{type:"application/octet-stream"}));
+        a.download=filename;
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+        button.textContent=label;
+      } catch {
+        button.textContent="读取失败，点击重试";
+      } finally {
+        clearTimeout(timeout);
+        channel.port1.close();
+        button.removeAttribute("aria-busy");
+      }
+    });
+  });
   $("form").addEventListener("submit",async e=>{
     e.preventDefault();
     if ($("unlock").disabled) return;
